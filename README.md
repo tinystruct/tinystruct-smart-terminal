@@ -1,6 +1,8 @@
-# SmartTerminal - Natural Language OS Agent
 
-SmartTerminal is an AI terminal agent built on the [tinystruct](https://github.com/tinystruct/tinystruct) framework (`1.7.40`), modeled after [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Ask your computer to perform tasks in plain English ("show me the top 5 processes by memory", "find all `.log` files larger than 10MB", "check git status and recent commits"); the agent translates your request into OS-appropriate shell commands, runs them through MCP terminal tools, and streams the results as formatted Markdown in your terminal.
+# Smart terminal - Natural Language OS Agent
+![Banner](static/banner.png)
+
+Smart terminal is an AI terminal agent built on the [tinystruct](https://github.com/tinystruct/tinystruct) framework (`1.7.40`), modeled after [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Ask your computer to perform tasks in plain English ("show me the top 5 processes by memory", "find all `.log` files larger than 10MB", "check git status and recent commits"); the agent translates your request into OS-appropriate shell commands, runs them through MCP terminal tools, and streams the results as formatted Markdown in your terminal.
 
 ## Features
 
@@ -120,3 +122,4 @@ Prints the answer and exits. One-shot and HTTP modes cannot prompt for approval,
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
