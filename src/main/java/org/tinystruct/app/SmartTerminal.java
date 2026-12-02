@@ -44,6 +44,7 @@ public class SmartTerminal extends AbstractApplication {
     private String skill;
     /** Root that the model-driven read/write actions are confined to. */
     private java.nio.file.Path workspace = java.nio.file.Paths.get(".").toAbsolutePath().normalize();
+    private ExecutionSecurityManager security;
     private RoutingSettings routingSettings;
     private MCPClient mcpClient;
     private static final String HISTORY_FILE = ".agent_history.json";
@@ -116,6 +117,7 @@ public class SmartTerminal extends AbstractApplication {
         String workspaceDir = this.getConfiguration().get("agent.workspace");
         this.workspace = java.nio.file.Paths.get(workspaceDir == null || workspaceDir.isBlank() ? "." : workspaceDir)
                 .toAbsolutePath().normalize();
+        this.security = new ExecutionSecurityManager(this.workspace);
 
         // Read TypeSafe routing settings (confirm-actions list, confidence thresholds, model)
         this.routingSettings = RoutingSettings.from(this.getConfiguration());
@@ -602,14 +604,16 @@ public class SmartTerminal extends AbstractApplication {
             URL url;
             if (isGemini) {
                 String streamUrl = this.apiUrl.replace(":generateContent", ":streamGenerateContent");
-                url = URI.create(streamUrl + "?alt=sse&key=" + this.apiKey).toURL();
+                url = URI.create(streamUrl + "?alt=sse").toURL();
             } else {
                 url = URI.create(this.apiUrl).toURL();
             }
 
             URLRequest request = new URLRequest(url);
             request.setMethod("POST").setHeader("Content-Type", "application/json");
-            if (!isGemini) {
+            if (isGemini) {
+                request.setHeader("x-goog-api-key", this.apiKey);
+            } else {
                 request.setHeader("Authorization", "Bearer " + this.apiKey);
             }
             request.setBody(payload.toString());
@@ -667,7 +671,7 @@ public class SmartTerminal extends AbstractApplication {
         } catch (MalformedURLException e) {
             throw new ApplicationException("Invalid API URL: " + this.apiUrl, e);
         } catch (Exception e) {
-            throw new ApplicationException("Streaming API call failed: " + e.getMessage(), e);
+            throw new ApplicationException("Streaming API call failed.", e);
         }
     }
 
@@ -701,7 +705,7 @@ public class SmartTerminal extends AbstractApplication {
     @Action(value = "clear", description = "Clear chat history")
     public String clear() {
         try {
-            java.nio.file.Files.deleteIfExists(java.nio.file.Paths.get(HISTORY_FILE));
+            java.nio.file.Files.deleteIfExists(workspace.resolve(HISTORY_FILE));
             return GREEN + "History cleared." + RESET;
         } catch (java.io.IOException e) {
             return RED + "Error clearing history: " + e.getMessage() + RESET;
@@ -711,7 +715,7 @@ public class SmartTerminal extends AbstractApplication {
     private Builders loadHistory() {
         Builders history = new Builders();
         try {
-            java.nio.file.Path path = java.nio.file.Paths.get(HISTORY_FILE);
+            java.nio.file.Path path = workspace.resolve(HISTORY_FILE);
             if (java.nio.file.Files.exists(path)) {
                 history.parse(java.nio.file.Files.readString(path));
             }
@@ -723,7 +727,7 @@ public class SmartTerminal extends AbstractApplication {
 
     private void saveHistory(Builders history) {
         try {
-            java.nio.file.Files.writeString(java.nio.file.Paths.get(HISTORY_FILE), history.toString());
+            java.nio.file.Files.writeString(workspace.resolve(HISTORY_FILE), history.toString());
         } catch (Exception e) {
             logger.warning("Could not save history: " + e.getMessage());
         }
@@ -872,22 +876,21 @@ public class SmartTerminal extends AbstractApplication {
         history.add(denied);
     }
 
-    private java.nio.file.Path resolveInWorkspace(String path) throws ApplicationException {
+    private java.nio.file.Path resolveInWorkspace(String path,
+                                                   ExecutionSecurityManager.Permission permission,
+                                                   String approval) throws ApplicationException {
         try {
-            java.nio.file.Path root = workspace.toRealPath();
-            java.nio.file.Path target = root.resolve(path).normalize();
-            java.nio.file.Path probe = target;
-            while (probe != null && !java.nio.file.Files.exists(probe)) probe = probe.getParent();
-            if (probe == null || !probe.toRealPath().startsWith(root)) {
-                throw new ApplicationException("Path is outside the workspace: " + path);
+            java.nio.file.Path target = security.resolveWorkspace(path, permission);
+            if (permission != ExecutionSecurityManager.Permission.READ
+                    && !security.authorize(permission, path, "agent", approval)) {
+                throw new ApplicationException("This file operation requires explicit authorization.");
             }
-            String name = target.getFileName() == null ? "" : target.getFileName().toString();
-            if (name.equals("application.properties") || name.equals(HISTORY_FILE)) {
-                throw new ApplicationException("Access to " + name + " is not allowed.");
+            if (path.equals(HISTORY_FILE)) {
+                throw new ApplicationException("Access to agent history is not allowed.");
             }
             return target;
-        } catch (java.io.IOException e) {
-            throw new ApplicationException("Cannot resolve path: " + path, e);
+        } catch (SecurityException e) {
+            throw new ApplicationException(e.getMessage(), e);
         }
     }
 
@@ -915,7 +918,9 @@ public class SmartTerminal extends AbstractApplication {
                                     executedAny = true;
                                     break;
                                 }
-                                String writeRes = this.write(path, action.get("content").toString());
+                                String approval = security.issueApproval(ExecutionSecurityManager.Permission.WRITE,
+                                        path, "agent");
+                                String writeRes = this.write(path, action.get("content").toString(), approval);
                                 if (cli) System.out.println("\n" + GREEN + "[System] " + writeRes + RESET);
                                 Builder writeMsg = new Builder();
                                 writeMsg.put("role", "user");
@@ -981,6 +986,14 @@ public class SmartTerminal extends AbstractApplication {
                                     denyAction(history, desc, cli);
                                     executedAny = true;
                                     break;
+                                }
+
+                                if ("terminal/execute".equals(toolName)) {
+                                    String command = params.get("command").toString();
+                                    String cwd = params.get("cwd") == null ? "" : params.get("cwd").toString();
+                                    String approval = security.issueApproval(ExecutionSecurityManager.Permission.EXECUTE,
+                                            command + "\n" + (cwd.isBlank() ? workspace : cwd), "mcp-session");
+                                    params.put("approval", approval);
                                 }
 
                                 if (cli) System.out.println("\n" + MAGENTA + BOLD + "[System] Executing MCP tool: " + RESET
@@ -1078,9 +1091,7 @@ public class SmartTerminal extends AbstractApplication {
             @Argument(key = "cmd", description = "Command to execute")
     }, mode = Action.Mode.CLI)
     public String execute(String cmd) throws ApplicationException {
-        logger.info("Executing tool: " + cmd);
-        Object result = ApplicationManager.call(cmd, getContext(), Action.Mode.CLI);
-        return result != null ? result.toString() : "Success";
+        throw new ApplicationException("Dispatcher execution requires an explicit interactive authorization.");
     }
 
     @Action(value = "read", description = "Read a file inside the workspace", options = {
@@ -1088,7 +1099,7 @@ public class SmartTerminal extends AbstractApplication {
     }, mode = Action.Mode.CLI)
     public String read(String path) throws ApplicationException {
         try {
-            java.nio.file.Path filePath = resolveInWorkspace(path);
+            java.nio.file.Path filePath = resolveInWorkspace(path, ExecutionSecurityManager.Permission.READ, null);
             if (!java.nio.file.Files.exists(filePath)) {
                 return "Error: File does not exist: " + path;
             }
@@ -1103,8 +1114,12 @@ public class SmartTerminal extends AbstractApplication {
             @Argument(key = "content", description = "Content to write")
     }, mode = Action.Mode.CLI)
     public String write(String path, String content) throws ApplicationException {
+        return write(path, content, null);
+    }
+
+    private String write(String path, String content, String approval) throws ApplicationException {
         try {
-            java.nio.file.Path filePath = resolveInWorkspace(path);
+            java.nio.file.Path filePath = resolveInWorkspace(path, ExecutionSecurityManager.Permission.WRITE, approval);
             java.nio.file.Path parent = filePath.getParent();
             if (parent != null && !java.nio.file.Files.exists(parent)) {
                 java.nio.file.Files.createDirectories(parent);

@@ -30,7 +30,7 @@ class TerminalToolSafetyTest {
         assertTrue(TerminalTool.isReadOnlyCommand("kubectl get pods"));
         assertTrue(TerminalTool.isReadOnlyCommand("java -version"));
         assertTrue(TerminalTool.isReadOnlyCommand("node --version"));
-        assertTrue(TerminalTool.isReadOnlyCommand("env"));
+        assertFalse(TerminalTool.isReadOnlyCommand("env"));
         assertTrue(TerminalTool.isReadOnlyCommand("find . -name \"*.java\""));
         assertTrue(TerminalTool.isReadOnlyCommand("ip addr show"));
         assertTrue(TerminalTool.isReadOnlyCommand("sc query wuauserv"));
@@ -125,5 +125,15 @@ class TerminalToolSafetyTest {
         assertEquals(true, execRes.get("success"));
         assertEquals(0, Integer.parseInt(execRes.get("exit_code").toString()));
         assertTrue(execRes.get("stdout").toString().contains("hello-smart-terminal"));
+        assertThrows(MCPException.class, () -> tool.execute("mkdir should-not-run"));
+    }
+
+    @Test
+    void terminalCannotReadSensitiveFilesOrLeaveWorkspace(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve(".env"), "SECRET=value");
+        TerminalTool tool = new TerminalTool(tempDir, "", 15);
+
+        assertThrows(MCPException.class, () -> tool.cd(".."));
+        assertThrows(MCPException.class, () -> tool.execute("cat .env"));
     }
 }

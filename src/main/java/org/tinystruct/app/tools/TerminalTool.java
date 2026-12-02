@@ -1,6 +1,7 @@
 package org.tinystruct.app.tools;
 
 import org.tinystruct.data.component.Builder;
+import org.tinystruct.app.ExecutionSecurityManager;
 import org.tinystruct.mcp.MCPException;
 import org.tinystruct.mcp.MCPTool;
 import org.tinystruct.system.Configuration;
@@ -55,6 +56,7 @@ public class TerminalTool extends MCPTool {
     private static final int MAX_OUTPUT_CHARS = 20000;
 
     private volatile Path currentWorkingDirectory;
+    private final ExecutionSecurityManager security;
     private final String configuredShell;
     private final int defaultTimeoutSeconds;
 
@@ -69,6 +71,7 @@ public class TerminalTool extends MCPTool {
     public TerminalTool(Path initialWorkingDirectory, String configuredShell, int defaultTimeoutSeconds) {
         super("terminal", "A set of tools for operating the computer via shell commands.");
         this.currentWorkingDirectory = initialWorkingDirectory.toAbsolutePath().normalize();
+        this.security = new ExecutionSecurityManager(this.currentWorkingDirectory);
         this.configuredShell = configuredShell != null ? configuredShell.trim() : "";
         this.defaultTimeoutSeconds = clampTimeout(defaultTimeoutSeconds);
     }
@@ -206,6 +209,9 @@ public class TerminalTool extends MCPTool {
             throw new MCPException("Missing 'path' parameter.");
         }
         Path target = resolveDirectory(path.trim());
+        if (!security.isWithinWorkspace(target)) {
+            throw new MCPException("Changing directory outside the authorized workspace is not allowed.");
+        }
         try {
             currentWorkingDirectory = target.toRealPath();
         } catch (IOException e) {
@@ -243,30 +249,29 @@ public class TerminalTool extends MCPTool {
     // terminal/execute
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Action(
-            value = "terminal/execute",
-            description = "Execute a shell command in the current working directory. " +
-                    "Read-only inspection commands (ls, dir, Get-ChildItem, ps, git status, etc.) run directly; " +
-                    "commands that modify files, change settings, install software, or have side effects require user approval.",
-            arguments = {
-                    @Argument(key = "command", description = "The shell command to execute.", type = "string")
-            }
-    )
     public String execute(String command) throws MCPException {
-        return execute(command, null, null);
+        return execute(command, null, null, null);
     }
 
+    public String execute(String command, String cwd, Integer timeout) throws MCPException {
+        return execute(command, cwd, timeout, null);
+    }
+
+    /**
+     * The approval token is intentionally an exact-operation capability. It is
+     * never accepted for a different command, directory, caller, or permission.
+     */
     @Action(
             value = "terminal/execute",
-            description = "Execute a shell command with an optional working directory override and timeout. " +
-                    "Read-only inspection commands run directly; commands with side effects require user approval.",
+            description = "Execute a command after exact-operation authorization.",
             arguments = {
                     @Argument(key = "command", description = "The shell command to execute.", type = "string"),
-                    @Argument(key = "cwd", description = "Optional working directory override for this command.", type = "string"),
-                    @Argument(key = "timeout", description = "Optional timeout in seconds (1-300, default 30).", type = "integer")
+                    @Argument(key = "cwd", description = "Optional workspace directory.", type = "string", optional = true),
+                    @Argument(key = "timeout", description = "Optional timeout in seconds.", type = "integer", optional = true),
+                    @Argument(key = "approval", description = "Single-use exact-operation approval capability.", type = "string", optional = true)
             }
     )
-    public String execute(String command, String cwd, Integer timeout) throws MCPException {
+    public String execute(String command, String cwd, Integer timeout, String approval) throws MCPException {
         if (command == null || command.trim().isEmpty()) {
             throw new MCPException("Missing 'command' parameter.");
         }
@@ -274,6 +279,18 @@ public class TerminalTool extends MCPTool {
         Path workDir = (cwd != null && !cwd.trim().isEmpty())
                 ? resolveDirectory(cwd.trim())
                 : currentWorkingDirectory;
+        if (!security.isWithinWorkspace(workDir)) {
+            throw new MCPException("Execution outside the authorized workspace is not allowed.");
+        }
+        boolean readOnly = isReadOnlyCommand(command) && !ExecutionSecurityManager.isSensitiveText(command);
+        ExecutionSecurityManager.Permission permission = readOnly
+                ? ExecutionSecurityManager.Permission.READ : ExecutionSecurityManager.Permission.EXECUTE;
+        if (!security.authorize(permission, command + "\n" + workDir,
+                "mcp-session", approval)) {
+            throw new MCPException(readOnly
+                    ? "Execution denied by security policy."
+                    : "Execution requires explicit authorization for this exact command and directory.");
+        }
         int effectiveTimeout = (timeout != null && timeout > 0)
                 ? clampTimeout(timeout)
                 : defaultTimeoutSeconds;
@@ -289,8 +306,8 @@ public class TerminalTool extends MCPTool {
         try {
             process = pb.start();
         } catch (IOException e) {
-            logger.log(Level.SEVERE, "Failed to start shell process", e);
-            throw new MCPException("Failed to start shell '" + resolveShellName() + "': " + e.getMessage(), e);
+            logger.log(Level.SEVERE, "Failed to start shell process: " + resolveShellName(), e);
+            throw new MCPException("Failed to start the configured shell.", e);
         }
 
         // Drain stdout and stderr concurrently so large output cannot deadlock the child process.
@@ -399,7 +416,7 @@ public class TerminalTool extends MCPTool {
     private static final Set<String> ALWAYS_READ_ONLY_COMMANDS = Set.of(
             // Unix & cross-platform
             "ls", "ll", "dir", "pwd", "whoami", "hostname", "uname", "date", "uptime", "id",
-            "df", "du", "free", "ps", "printenv", "echo", "printf", "cat", "head", "tail",
+            "df", "du", "free", "ps", "echo", "printf", "cat", "head", "tail",
             "wc", "grep", "egrep", "fgrep", "rg", "which", "where", "whereis", "type", "file",
             "stat", "tree", "lsblk", "lscpu", "lsmem", "lsusb", "lspci", "ifconfig", "netstat",
             "ss", "ping", "nslookup", "dig", "traceroute", "tracert", "arp", "cal", "arch",
@@ -631,8 +648,8 @@ public class TerminalTool extends MCPTool {
 
         switch (cmd) {
             case "env":
-                // `env` with no arguments only prints environment variables; `env <cmd>` runs a command.
-                return tokens.size() == 1;
+                // Environment output can disclose provider keys and cloud credentials.
+                return false;
 
             case "sort":
                 for (int i = 1; i < tokens.size(); i++) {
