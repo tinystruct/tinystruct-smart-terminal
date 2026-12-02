@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 
 # ***************************************************************************
-# Copyright  (c) 2025 James Mover Zhou
+# Copyright  (c) 2025 James M. Zhou
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@
 # ***************************************************************************
 
 ROOT="$(pwd)"
-VERSION="1.7.36"
+VERSION="1.7.40"
 cd "$(dirname "$0")" || exit
 cd "../"
 # Navigate to the root directory
@@ -33,6 +33,7 @@ args=""
 # Loop through each argument
 for arg; do
     # Extract the first two characters of the argument
+    # str=${arg:0:2}
     str=$(echo "$arg" | awk  '{ string=substr($0, 0, 2); print string; }' )
 
     # Check if it starts with '-D' or '-X'
@@ -59,6 +60,8 @@ case "`uname`" in
   CYGWIN*) cygwin=true ;;
   MINGW*) mingw=true;;
   Darwin*) darwin=true
+    # Use /usr/libexec/java_home if available, otherwise fall back to /Library/Java/Home
+    # See https://developer.apple.com/library/mac/qa/qa1170/_index.html
     if [ -z "$JAVA_HOME" ]; then
       if [ -x "/usr/libexec/java_home" ]; then
         export JAVA_HOME="`/usr/libexec/java_home`"
@@ -76,8 +79,10 @@ if [ -z "$JAVA_HOME" ] ; then
 fi
 
 if [ -z "$M2_HOME" ] ; then
-    PRG="$0"
+  ## resolve links - $0 may be a link to maven's home
+  PRG="$0"
 
+  # need this for relative symlinks
   while [ -h "$PRG" ] ; do
     ls=`ls -ld "$PRG"`
     link=`expr "$ls" : '.*-> \(.*\)$'`
@@ -92,11 +97,14 @@ if [ -z "$M2_HOME" ] ; then
 
   M2_HOME=`dirname "$PRG"`/..
 
+  # make it fully qualified
   M2_HOME=`cd "$M2_HOME" && pwd`
 
   cd "$saveddir"
+  # echo Using m2 at $M2_HOME
 fi
 
+# For Cygwin, ensure paths are in UNIX format before anything is touched
 if $cygwin ; then
   [ -n "$M2_HOME" ] &&
     M2_HOME=`cygpath --unix "$M2_HOME"`
@@ -106,16 +114,19 @@ if $cygwin ; then
     CLASSPATH=`cygpath --path --unix "$CLASSPATH"`
 fi
 
+# For Migwn, ensure paths are in UNIX format before anything is touched
 if $mingw ; then
   [ -n "$M2_HOME" ] &&
     M2_HOME="`(cd "$M2_HOME"; pwd)`"
   [ -n "$JAVA_HOME" ] &&
     JAVA_HOME="`(cd "$JAVA_HOME"; pwd)`"
+  # TODO classpath?
 fi
 
 if [ -z "$JAVA_HOME" ]; then
   javaExecutable="`which javac`"
   if [ -n "$javaExecutable" ] && ! [ "`expr \"$javaExecutable\" : '\([^ ]*\)'`" = "no" ]; then
+    # readlink(1) is not available as standard on Solaris 10.
     readLink=`which readlink`
     if [ ! `expr "$readLink" : '\([^ ]*\)'` = "no" ]; then
       if $darwin ; then
@@ -132,9 +143,77 @@ if [ -z "$JAVA_HOME" ]; then
   fi
 fi
 
+# ---------------------------------------------------------------------------
+# Ensure a JDK is available. If none is found, download Temurin 17 into
+# $ROOT/jdk-17 (no profile or system changes) and use it for this run.
+# ---------------------------------------------------------------------------
+install_local_jdk() {
+  case "`uname -m`" in
+    x86_64|amd64) jdk_arch="x64" ;;
+    aarch64|arm64) jdk_arch="aarch64" ;;
+    *) echo "Error: unsupported CPU architecture for automatic JDK install: `uname -m`" >&2; return 1 ;;
+  esac
+  if $darwin; then jdk_os="mac"; else jdk_os="linux"; fi
+
+  jdk_url="https://api.adoptium.net/v3/binary/latest/17/ga/$jdk_os/$jdk_arch/jdk/hotspot/normal/eclipse"
+  jdk_tmp="$ROOT/.jdk-install.$$"
+  rm -rf "$jdk_tmp"
+  mkdir -p "$jdk_tmp" || return 1
+
+  echo "JDK not found. Downloading OpenJDK 17 (Temurin) to $ROOT/jdk-17 ..."
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$jdk_url" -o "$jdk_tmp/jdk.tar.gz" || { rm -rf "$jdk_tmp"; return 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q "$jdk_url" -O "$jdk_tmp/jdk.tar.gz" || { rm -rf "$jdk_tmp"; return 1; }
+  else
+    echo "Error: curl or wget is required to download the JDK." >&2
+    rm -rf "$jdk_tmp"; return 1
+  fi
+
+  tar -xzf "$jdk_tmp/jdk.tar.gz" -C "$jdk_tmp" || { rm -rf "$jdk_tmp"; return 1; }
+  rm -f "$jdk_tmp/jdk.tar.gz"
+  jdk_dir="$(ls -d "$jdk_tmp"/*/ 2>/dev/null | head -n 1)"
+  if [ -z "$jdk_dir" ]; then rm -rf "$jdk_tmp"; return 1; fi
+
+  rm -rf "$ROOT/jdk-17"
+  mv "${jdk_dir%/}" "$ROOT/jdk-17" || { rm -rf "$jdk_tmp"; return 1; }
+  rm -rf "$jdk_tmp"
+  echo "OpenJDK 17 installed to $ROOT/jdk-17"
+}
+
+local_jdk_home() {
+  if [ -x "$ROOT/jdk-17/bin/java" ]; then
+    echo "$ROOT/jdk-17"
+  elif [ -x "$ROOT/jdk-17/Contents/Home/bin/java" ]; then
+    echo "$ROOT/jdk-17/Contents/Home"
+  fi
+}
+
+jdk_usable=false
+if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  jdk_usable=true
+elif [ -z "$JAVA_HOME" ] && command -v java >/dev/null 2>&1 && java -version >/dev/null 2>&1; then
+  jdk_usable=true
+fi
+
+if ! $jdk_usable; then
+  JAVA_HOME="`local_jdk_home`"
+  if [ -z "$JAVA_HOME" ]; then
+    install_local_jdk || { echo "Error: automatic JDK installation failed. Please install JDK 17+ and set JAVA_HOME." >&2; exit 1; }
+    JAVA_HOME="`local_jdk_home`"
+  fi
+  if [ -z "$JAVA_HOME" ]; then
+    echo "Error: JDK installation did not produce a usable java executable." >&2
+    exit 1
+  fi
+  export JAVA_HOME
+  JAVACMD=""
+fi
+
 if [ -z "$JAVACMD" ] ; then
   if [ -n "$JAVA_HOME"  ] ; then
     if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
+      # IBM's JDK on AIX uses strange locations for the executables
       JAVACMD="$JAVA_HOME/jre/sh/java"
     else
       JAVACMD="$JAVA_HOME/bin/java"
@@ -154,6 +233,7 @@ if [ -z "$JAVA_HOME" ] ; then
   echo "Warning: JAVA_HOME environment variable is not set."
 fi
 
+# For Cygwin, switch paths to Windows format before running java
 if $cygwin; then
   [ -n "$M2_HOME" ] &&
     M2_HOME=`cygpath --path --windows "$M2_HOME"`
@@ -165,25 +245,36 @@ if $cygwin; then
     MAVEN_PROJECTBASEDIR=`cygpath --path --windows "$MAVEN_PROJECTBASEDIR"`
 fi
 
+# Check if M2_HOME is not set or is equal to the current project path
 if [ -z "$M2_HOME" ] || [ "$M2_HOME" = "$(pwd)" ]; then
+    # Set M2_HOME to the .m2 folder under the user's home directory
     M2_HOME="$HOME/.m2"
 fi
 
+# Add all JAR files under the lib folder to the classpath
 for jar_file in "$ROOT"/lib/*.jar; do
     CLASSPATH="$CLASSPATH:$jar_file"
 done
 
+# Check if the JAR file exists in .m2
 DEFAULT_JAR_FILE="$M2_HOME/repository/org/tinystruct/tinystruct/$VERSION/tinystruct-$VERSION.jar"
 [ -f "$DEFAULT_JAR_FILE" ] && JAR_FILE="$DEFAULT_JAR_FILE"
 
+# Check if the JAR file exists in .m2
 DEFAULT_JAR_FILE_WITH_DEPENDENCIES="$M2_HOME/repository/org/tinystruct/tinystruct/$VERSION/tinystruct-$VERSION-jar-with-dependencies.jar"
 [ -f "$DEFAULT_JAR_FILE_WITH_DEPENDENCIES" ] && JAR_FILE="$DEFAULT_JAR_FILE_WITH_DEPENDENCIES"
 
+# Check if the Maven Wrapper is already available
 if [ ! -f "mvnw" ]; then
     echo "Maven Wrapper not found. Extracting from JAR..."
+
+    # Run Java code to extract the ZIP file from the JAR
     $JAVACMD -cp "$JAR_FILE" org.tinystruct.system.Dispatcher maven-wrapper --jar-file-path "$JAR_FILE" --destination-dir "$ROOT"
+
     if [ -f "$ROOT/maven-wrapper.zip" ]; then
+        # Now unzip the Maven Wrapper files
         unzip -q "$ROOT/maven-wrapper.zip" -d "$ROOT"
+        # Delete the ZIP file after extraction
         rm -f "$ROOT/maven-wrapper.zip"
         chmod +x ./mvnw
         echo "Maven wrapper setup completed."
@@ -192,6 +283,7 @@ if [ ! -f "mvnw" ]; then
         exit 1
     fi
 fi
+
 
 # Java execution
 $JAVACMD \
