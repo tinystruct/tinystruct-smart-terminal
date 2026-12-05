@@ -50,6 +50,10 @@ public class SmartTerminal extends AbstractApplication {
     private static final String HISTORY_FILE = ".agent_history.json";
     /** Cap on file content fed back to the model, so one large file can't flood the context window. */
     private static final int MAX_READ_CHARS = 20000;
+    /** Maximum automatic retries when the model emits malformed tool-call JSON in a single turn. */
+    static final int MAX_PARSE_RETRIES = 2;
+    /** Safety cap on consecutive tool-call rounds in a single user turn. */
+    private static final int MAX_ACTION_ROUNDS = 10;
 
     // ANSI Color codes
     private static final String RESET = "\u001b[0m";
@@ -97,6 +101,7 @@ public class SmartTerminal extends AbstractApplication {
                 "  {\"action\": \"mcp\", \"tool\": \"terminal/execute\", \"params\": {\"command\": \"...\"}}\n" +
                 "]\n" +
                 "```\n" +
+                "The JSON block MUST be strictly valid JSON: escape any double quotes inside string values as \\\" (or prefer single quotes inside PowerShell commands).\n" +
                 "You can also use 'read' and 'write' actions with 'path' and 'content' for workspace file operations. Be concise and precise.";
     }
 
@@ -180,14 +185,79 @@ public class SmartTerminal extends AbstractApplication {
         return internalChat(message, false);
     }
 
+    private static final String DIM = "\u001b[2m";
+    private static final int PANEL_WIDTH = 66;
+
+    /** Pads or truncates plain text to exactly {@code width} characters. */
+    private static String fit(String text, int width) {
+        if (text == null) text = "";
+        if (text.length() > width) return text.substring(0, Math.max(0, width - 1)) + "…";
+        return text + " ".repeat(width - text.length());
+    }
+
+    private static String shorten(String text, int max) {
+        String single = text == null ? "" : text.replace('\n', ' ').replace('\r', ' ');
+        return single.length() > max ? single.substring(0, max - 1) + "…" : single;
+    }
+
+    private void panelLine(String color, String plain, String styled) {
+        int pad = Math.max(0, PANEL_WIDTH - 2 - plain.length());
+        System.out.println(color + "│ " + RESET + styled + " ".repeat(pad) + color + " │" + RESET);
+    }
+
     private void printBanner() {
-        System.out.println(CYAN + BOLD + "╔═══════════════════════════════════════════════════════════════╗" + RESET);
-        System.out.println(CYAN + BOLD + "║                                                               ║" + RESET);
-        System.out.println(CYAN + BOLD + "║   " + WHITE + "SmartTerminal - Natural Language OS Agent" + CYAN + "                   ║" + RESET);
-        System.out.println(CYAN + BOLD + "║   " + YELLOW + "Version " + version() + CYAN + "                                               ║" + RESET);
-        System.out.println(CYAN + BOLD + "║                                                               ║" + RESET);
-        System.out.println(CYAN + BOLD + "╚═══════════════════════════════════════════════════════════════╝" + RESET);
-        System.out.println(WHITE + "Type 'exit' or 'quit' to leave. Type 'clear' to reset history.\n" + RESET);
+        String bar = "─".repeat(PANEL_WIDTH);
+        String title = "SmartTerminal";
+        String subtitle = "Natural-language control of your computer";
+        String keyState = (apiKey == null || apiKey.isEmpty()) ? "not configured" : "configured";
+
+        System.out.println();
+        System.out.println(CYAN + "╭" + bar + "╮" + RESET);
+        panelLine(CYAN, title + "  v" + version(), BOLD + WHITE + title + RESET + DIM + "  v" + version() + RESET);
+        panelLine(CYAN, subtitle, DIM + subtitle + RESET);
+        System.out.println(CYAN + "├" + bar + "┤" + RESET);
+        String[][] info = {
+                {"Model    ", shorten(model, PANEL_WIDTH - 14)},
+                {"Workspace", shorten(workspace.toString(), PANEL_WIDTH - 14)},
+                {"API key  ", keyState}
+        };
+        for (String[] row : info) {
+            String valueColor = row[0].startsWith("API") && keyState.equals("not configured") ? RED : WHITE;
+            panelLine(CYAN, row[0] + "  " + row[1], DIM + row[0] + RESET + "  " + valueColor + row[1] + RESET);
+        }
+        System.out.println(CYAN + "╰" + bar + "╯" + RESET);
+        System.out.println(DIM + "Try: \"show the 5 largest files here\"  ·  type " + RESET + BOLD + "help" + RESET
+                + DIM + " for commands" + RESET + "\n");
+    }
+
+    private void printHelp() {
+        System.out.println();
+        System.out.println(BOLD + CYAN + "Commands" + RESET);
+        String[][] cmds = {
+                {"help", "Show this help"},
+                {"clear", "Reset conversation history"},
+                {"status", "Show model, workspace and session info"},
+                {"exit | quit", "Leave SmartTerminal"}
+        };
+        for (String[] c : cmds) {
+            System.out.println("  " + YELLOW + fit(c[0], 12) + RESET + DIM + c[1] + RESET);
+        }
+        System.out.println();
+        System.out.println(BOLD + CYAN + "Tips" + RESET);
+        System.out.println("  " + DIM + "• Describe what you want in plain language; the agent picks the commands." + RESET);
+        System.out.println("  " + DIM + "• Commands that change anything ask for approval: answer y to run, N (default) to skip." + RESET);
+        System.out.println("  " + DIM + "• Use --message \"...\" for a one-shot answer without the prompt." + RESET);
+        System.out.println();
+    }
+
+    private void printStatus() {
+        System.out.println();
+        System.out.println(BOLD + CYAN + "Session" + RESET);
+        System.out.println("  " + DIM + fit("Model", 11) + RESET + model);
+        System.out.println("  " + DIM + fit("Workspace", 11) + RESET + workspace);
+        System.out.println("  " + DIM + fit("OS", 11) + RESET + System.getProperty("os.name", "unknown"));
+        System.out.println("  " + DIM + fit("Shell", 11) + RESET + (TerminalTool.isWindows() ? "PowerShell" : "POSIX shell"));
+        System.out.println();
     }
 
     @Action(value = "chat", description = "Start an interactive terminal agent session", mode = Action.Mode.CLI)
@@ -217,27 +287,36 @@ public class SmartTerminal extends AbstractApplication {
         printBanner();
         java.util.Scanner scanner = new java.util.Scanner(System.in, java.nio.charset.StandardCharsets.UTF_8);
         while (true) {
-            System.out.print(BLUE + BOLD + "You > " + RESET);
+            System.out.print(BLUE + BOLD + "❯ You  " + RESET);
             if (!scanner.hasNextLine()) break;
             String input = scanner.nextLine().trim();
-            if (input.equalsIgnoreCase("exit") || input.equalsIgnoreCase("quit")) {
-                System.out.println(YELLOW + "Goodbye!" + RESET);
+            String command = input.startsWith("/") ? input.substring(1) : input;
+            if (command.equalsIgnoreCase("exit") || command.equalsIgnoreCase("quit")) {
+                System.out.println(DIM + "Goodbye." + RESET);
                 System.exit(0);
                 break;
             }
-            if (input.equalsIgnoreCase("clear")) {
+            if (command.equalsIgnoreCase("clear")) {
                 System.out.println(clear());
+                continue;
+            }
+            if (command.equalsIgnoreCase("help") || command.equals("?")) {
+                printHelp();
+                continue;
+            }
+            if (command.equalsIgnoreCase("status")) {
+                printStatus();
                 continue;
             }
             if (input.isEmpty()) continue;
 
-            System.out.print("\n" + GREEN + BOLD + "Agent > " + RESET);
+            System.out.print("\n" + GREEN + BOLD + "◆ Agent" + RESET + "\n");
             try {
                 internalChat(input, true); // streams formatted markdown straight to stdout
             } catch (ApplicationException e) {
-                System.out.println(RED + "Request failed: " + e.getMessage() + RESET);
+                System.out.println(RED + "✖ Request failed: " + e.getMessage() + RESET);
             }
-            System.out.println("\n");
+            System.out.println(DIM + "─".repeat(PANEL_WIDTH + 2) + RESET + "\n");
         }
     }
 
@@ -528,9 +607,12 @@ public class SmartTerminal extends AbstractApplication {
 
         StringBuilder finalResponse = new StringBuilder();
         boolean hasActions = true;
+        int rounds = 0;
+        AtomicInteger parseRetries = new AtomicInteger(0);
         String sessionId = getContext() != null ? getContext().getId() : null;
 
-        while (hasActions) {
+        while (hasActions && rounds < MAX_ACTION_ROUNDS) {
+            rounds++;
             boolean isGemini = this.apiUrl.contains("generativelanguage.googleapis.com");
             Builder payload = isGemini ? prepareGeminiPayload(history) : prepareOpenAIPayload(history);
 
@@ -559,23 +641,29 @@ public class SmartTerminal extends AbstractApplication {
             }
 
             String responseText = completion.text();
-            if (renderer != null && renderer.renderedNothing()) {
-                announceBlankTurn(renderer);
-            }
 
             Builder assistantMsg = new Builder();
             assistantMsg.put("role", "assistant");
             assistantMsg.put("content", responseText);
             history.add(assistantMsg);
 
-            hasActions = processActions(responseText, history, cli);
+            ActionOutcome outcome = processActions(responseText, history, cli, parseRetries);
+            hasActions = outcome.shouldContinue();
             saveHistory(history);
 
-            appendTo(finalResponse, responseText.replaceAll("```json[\\s\\S]*?```", "").trim());
+            if (renderer != null && renderer.renderedNothing() && !outcome.handledActionBlock()) {
+                announceBlankTurn(renderer);
+            }
+
+            appendTo(finalResponse, responseText.replaceAll("(?i)```json[\\s\\S]*?```", "").trim());
 
             if (hasActions && cli) {
-                System.out.print("\n" + CYAN + "Waiting for results..." + RESET + "\n");
+                System.out.print(DIM + "… analysing results" + RESET + "\n");
             }
+        }
+
+        if (hasActions && rounds >= MAX_ACTION_ROUNDS && cli) {
+            System.out.println(YELLOW + "⚠ Reached maximum tool rounds (" + MAX_ACTION_ROUNDS + ")." + RESET);
         }
 
         if (sessionId != null) {
@@ -706,7 +794,7 @@ public class SmartTerminal extends AbstractApplication {
     public String clear() {
         try {
             java.nio.file.Files.deleteIfExists(workspace.resolve(HISTORY_FILE));
-            return GREEN + "History cleared." + RESET;
+            return GREEN + "✔ " + RESET + "Conversation history cleared.";
         } catch (java.io.IOException e) {
             return RED + "Error clearing history: " + e.getMessage() + RESET;
         }
@@ -840,14 +928,23 @@ public class SmartTerminal extends AbstractApplication {
     }
 
     private boolean requestApproval(String description, String reason, boolean highRisk) {
-        if (highRisk) {
-            System.out.println("\n" + RED + BOLD + "[HIGH RISK COMMAND] Review carefully before approving!" + RESET);
+        String color = highRisk ? RED : YELLOW;
+        String bar = "─".repeat(PANEL_WIDTH);
+        System.out.println();
+        System.out.println(color + "╭" + bar + "╮" + RESET);
+        String head = highRisk ? "⚠ HIGH RISK - review carefully" : "⚠ Approval required";
+        panelLine(color, head, BOLD + color + head + RESET);
+        System.out.println(color + "├" + bar + "┤" + RESET);
+        for (String l : wrap(description, PANEL_WIDTH - 2)) {
+            panelLine(color, l, WHITE + l + RESET);
         }
-        System.out.println((highRisk ? "" : "\n") + YELLOW + BOLD + "[Approval required] " + RESET + description);
         if (reason != null && !reason.isEmpty()) {
-            System.out.println(CYAN + "  Reason: " + reason + RESET);
+            for (String l : wrap("Why: " + reason, PANEL_WIDTH - 2)) {
+                panelLine(color, l, DIM + l + RESET);
+            }
         }
-        System.out.print(YELLOW + "Proceed? [y/N]: " + RESET);
+        System.out.println(color + "╰" + bar + "╯" + RESET);
+        System.out.print(color + BOLD + "Run this? " + RESET + DIM + "[y/N] " + RESET + color + "❯ " + RESET);
         System.out.flush();
         try {
             java.io.BufferedReader reader = new java.io.BufferedReader(
@@ -859,6 +956,23 @@ public class SmartTerminal extends AbstractApplication {
         }
     }
 
+    /** Hard-wraps text into lines of at most {@code width} characters. */
+    private static java.util.List<String> wrap(String text, int width) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (String para : (text == null ? "" : text).split("\\R", -1)) {
+            String rest = para;
+            if (rest.isEmpty()) lines.add("");
+            while (!rest.isEmpty()) {
+                if (rest.length() <= width) { lines.add(rest); break; }
+                int cut = rest.lastIndexOf(' ', width);
+                if (cut <= 0) cut = width;
+                lines.add(rest.substring(0, cut));
+                rest = rest.substring(cut).stripLeading();
+            }
+        }
+        return lines;
+    }
+
     private boolean authorize(boolean cli, String description, String reason, boolean highRisk) {
         if (!cli) {
             logger.warning("Refused (no interactive approver available): " + description);
@@ -868,7 +982,7 @@ public class SmartTerminal extends AbstractApplication {
     }
 
     private void denyAction(Builders history, String description, boolean cli) {
-        if (cli) System.out.println(RED + "[Approval] Denied: " + description + RESET);
+        if (cli) System.out.println(RED + "✖ Skipped: " + RESET + DIM + shorten(description, 80) + RESET);
         Builder denied = new Builder();
         denied.put("role", "user");
         denied.put("content", "Action denied" + (cli ? " by user" : " (approval is only available in the interactive terminal)")
@@ -894,159 +1008,250 @@ public class SmartTerminal extends AbstractApplication {
         }
     }
 
-    private boolean processActions(String responseText, Builders history, boolean cli) {
+    /**
+     * Outcome of inspecting an assistant turn for fenced {@code ```json} tool-call blocks.
+     *
+     * @param shouldContinue     whether {@code internalChat} should run another model turn
+     *                           (e.g. to analyse tool output or retry malformed tool JSON)
+     * @param handledActionBlock whether a tool-call block was found and either executed or reported
+     */
+    record ActionOutcome(boolean shouldContinue, boolean handledActionBlock) {
+        static final ActionOutcome NONE = new ActionOutcome(false, false);
+    }
+
+    /**
+     * Extracts the last fenced {@code ```json ... ```} block from {@code responseText},
+     * matching the language tag case-insensitively. Returns {@code null} if none is present.
+     */
+    static String extractActionJson(String responseText) {
+        if (responseText == null || responseText.isEmpty()) {
+            return null;
+        }
+        java.util.regex.Matcher open = java.util.regex.Pattern
+                .compile("(?i)```json\\b[^\\r\\n]*\\r?\\n?")
+                .matcher(responseText);
+        int lastContentStart = -1;
+        while (open.find()) {
+            lastContentStart = open.end();
+        }
+        if (lastContentStart == -1) {
+            return null;
+        }
+        int closeIdx = responseText.indexOf("```", lastContentStart);
+        String body = closeIdx == -1
+                ? responseText.substring(lastContentStart)
+                : responseText.substring(lastContentStart, closeIdx);
+        return body.trim();
+    }
+
+    ActionOutcome processActions(String responseText, Builders history, boolean cli, AtomicInteger parseRetries) {
+        String jsonPart = extractActionJson(responseText);
+        if (jsonPart == null) {
+            return ActionOutcome.NONE;
+        }
+
         boolean executedAny = false;
-        if (responseText.contains("```json")) {
+        Builders actions = new Builders();
+        try {
+            String normalized = jsonPart.startsWith("{") ? "[" + jsonPart + "]" : jsonPart;
+            actions.parse(normalized);
+        } catch (Exception e) {
+            logger.log(Level.WARNING, "Failed to parse actions from response: " + e.getMessage());
+            if (cli) {
+                System.out.println(RED + "✖ Failed to parse tool call JSON: " + e.getMessage() + RESET);
+                System.out.println(DIM + shorten(jsonPart, 200) + RESET);
+            }
+            if (parseRetries != null && parseRetries.incrementAndGet() <= MAX_PARSE_RETRIES) {
+                Builder parseErrMsg = new Builder();
+                parseErrMsg.put("role", "user");
+                parseErrMsg.put("content", "Your tool call JSON could not be parsed (" + e.getMessage()
+                        + "). Please output strictly valid JSON — escape any double quotes inside string values as \\\" "
+                        + "(or use single quotes inside PowerShell commands) — and try again.");
+                history.add(parseErrMsg);
+                return new ActionOutcome(true, true);
+            }
+            return new ActionOutcome(false, true);
+        }
+
+        boolean sawAction = false;
+        for (int i = 0; i < actions.size(); i++) {
+            Builder action = actions.get(i);
+            Object actionObj = action != null ? action.get("action") : null;
+            if (actionObj == null) {
+                continue;
+            }
+            sawAction = true;
+            String type = actionObj.toString();
+
             try {
-                String jsonPart = responseText.substring(responseText.indexOf("```json") + 7);
-                jsonPart = jsonPart.substring(0, jsonPart.indexOf("```")).trim();
-
-                Builders actions = new Builders();
-                actions.parse(jsonPart);
-
-                for (int i = 0; i < actions.size(); i++) {
-                    Builder action = actions.get(i);
-                    String type = action.get("action").toString();
-
-                    try {
-                        switch (type) {
-                            case "write": {
-                                String path = action.get("path").toString();
-                                String desc = "write to file: " + path;
-                                if (!authorize(cli, desc, "File writes are irreversible.", false)) {
-                                    denyAction(history, desc, cli);
-                                    executedAny = true;
-                                    break;
-                                }
-                                String approval = security.issueApproval(ExecutionSecurityManager.Permission.WRITE,
-                                        path, "agent");
-                                String writeRes = this.write(path, action.get("content").toString(), approval);
-                                if (cli) System.out.println("\n" + GREEN + "[System] " + writeRes + RESET);
-                                Builder writeMsg = new Builder();
-                                writeMsg.put("role", "user");
-                                writeMsg.put("content", writeRes);
-                                history.add(writeMsg);
-                                executedAny = true;
-                                break;
-                            }
-                            case "read": {
-                                String path = action.get("path").toString();
-                                String content;
-                                try {
-                                    content = this.read(path);
-                                } catch (ApplicationException e) {
-                                    content = "Error: " + e.getMessage();
-                                }
-                                if (content.length() > MAX_READ_CHARS) {
-                                    content = content.substring(0, MAX_READ_CHARS)
-                                            + "\n...[truncated, file has " + content.length() + " characters]";
-                                }
-                                if (cli) System.out.println("\n" + MAGENTA + BOLD + "[System] Read file: " + RESET + CYAN + path + RESET);
-                                Builder readMsg = new Builder();
-                                readMsg.put("role", "user");
-                                readMsg.put("content", "File " + path + " contents:\n" + content);
-                                history.add(readMsg);
-                                executedAny = true;
-                                break;
-                            }
-                            case "exec": {
-                                String cmd = action.get("cmd").toString();
-                                String desc = "exec: " + cmd;
-                                if (!authorize(cli, desc, "Dispatcher commands can have side-effects.", false)) {
-                                    denyAction(history, desc, cli);
-                                    executedAny = true;
-                                    break;
-                                }
-                                this.execute(cmd);
-                                break;
-                            }
-                            case "mcp": {
-                                String toolName = action.get("tool").toString();
-                                Builder params = action.get("params") != null ? (Builder) action.get("params") : new Builder();
-                                String desc = "MCP tool '" + toolName + "' with params: " + params;
-
-                                boolean needsApproval = routingSettings.confirmActions().contains(toolName);
-                                boolean highRisk = false;
-
-                                if ("terminal/execute".equals(toolName)) {
-                                    Object cmdObj = params.get("command");
-                                    String command = cmdObj != null ? cmdObj.toString() : "";
-                                    highRisk = TerminalTool.isHighRiskCommand(command);
-                                    if (!needsApproval) {
-                                        needsApproval = jevNeedsApproval(command);
-                                    }
-                                    desc = "shell command: " + command;
-                                }
-
-                                if (needsApproval && !authorize(cli, desc,
-                                        "terminal/execute".equals(toolName)
-                                                ? "This shell command is not provably read-only (or JEV flagged it as having side effects)."
-                                                : "This operation is listed in typesafe.routing.confirm-actions.",
-                                        highRisk)) {
-                                    denyAction(history, desc, cli);
-                                    executedAny = true;
-                                    break;
-                                }
-
-                                if ("terminal/execute".equals(toolName)) {
-                                    String command = params.get("command").toString();
-                                    String cwd = params.get("cwd") == null ? "" : params.get("cwd").toString();
-                                    String approval = security.issueApproval(ExecutionSecurityManager.Permission.EXECUTE,
-                                            command + "\n" + (cwd.isBlank() ? workspace : cwd), "mcp-session");
-                                    params.put("approval", approval);
-                                }
-
-                                if (cli) System.out.println("\n" + MAGENTA + BOLD + "[System] Executing MCP tool: " + RESET
-                                        + CYAN + toolName + RESET + " with params: " + YELLOW + params.toString() + RESET);
-
-                                MCPSpecification.SessionState state = this.mcpClient.getSessionState();
-                                if (state == null
-                                        || state == MCPSpecification.SessionState.ERROR
-                                        || state == MCPSpecification.SessionState.DISCONNECTED) {
-                                    this.mcpClient.connect();
-                                }
-
-                                Object toolResult;
-                                try {
-                                    toolResult = this.mcpClient.callTool(toolName, params);
-                                } catch (Exception ex) {
-                                    logger.log(Level.SEVERE, "MCP tool call failed: " + toolName, ex);
-                                    Builder errMsg = new Builder();
-                                    errMsg.put("role", "user");
-                                    errMsg.put("content", "MCP tool " + toolName + " failed: " + ex.getMessage());
-                                    history.add(errMsg);
-                                    executedAny = true;
-                                    break;
-                                }
-
-                                String rawResult = toolResult != null ? toolResult.toString() : "null";
-                                String formattedResult = formatTerminalResult(toolName, rawResult);
-
-                                if (cli) {
-                                    System.out.println(MAGENTA + BOLD + "[System] Tool output:" + RESET);
-                                    System.out.println(GREEN + formattedResult + RESET + "\n");
-                                }
-                                push("MCP Tool " + toolName + " executed. Result: " + rawResult);
-
-                                Builder toolResultMsg = new Builder();
-                                toolResultMsg.put("role", "user");
-                                toolResultMsg.put("content", "MCP Tool " + toolName + " executed. Result:\n" + formattedResult);
-                                history.add(toolResultMsg);
-                                executedAny = true;
-                                break;
-                            }
-                            default:
-                                logger.warning("Unknown action type: " + type);
+                switch (type) {
+                    case "write": {
+                        String path = action.get("path").toString();
+                        String desc = "write to file: " + path;
+                        if (!authorize(cli, desc, "File writes are irreversible.", false)) {
+                            denyAction(history, desc, cli);
+                            executedAny = true;
+                            break;
                         }
-                    } catch (ApplicationException e) {
-                        logger.log(Level.SEVERE, "Failed to execute action: " + type, e);
+                        String approval = security.issueApproval(ExecutionSecurityManager.Permission.WRITE,
+                                path, "agent");
+                        String writeRes = this.write(path, action.get("content").toString(), approval);
+                        if (cli) System.out.println("\n" + GREEN + "✔ " + RESET + writeRes);
+                        Builder writeMsg = new Builder();
+                        writeMsg.put("role", "user");
+                        writeMsg.put("content", writeRes);
+                        history.add(writeMsg);
+                        executedAny = true;
+                        break;
                     }
+                    case "read": {
+                        String path = action.get("path").toString();
+                        if (cli) System.out.println("\n" + MAGENTA + "▸ Reading " + RESET + CYAN + path + RESET);
+                        String content;
+                        try {
+                            content = this.read(path);
+                        } catch (ApplicationException e) {
+                            content = "Error: " + e.getMessage();
+                            if (cli) System.out.println(RED + "✖ " + content + RESET);
+                        }
+                        if (content.length() > MAX_READ_CHARS) {
+                            content = content.substring(0, MAX_READ_CHARS)
+                                    + "\n...[truncated, file has " + content.length() + " characters]";
+                        }
+                        Builder readMsg = new Builder();
+                        readMsg.put("role", "user");
+                        readMsg.put("content", "File " + path + " contents:\n" + content);
+                        history.add(readMsg);
+                        executedAny = true;
+                        break;
+                    }
+                    case "exec": {
+                        String cmd = action.get("cmd").toString();
+                        String desc = "exec: " + cmd;
+                        if (!authorize(cli, desc, "Dispatcher commands can have side-effects.", false)) {
+                            denyAction(history, desc, cli);
+                            executedAny = true;
+                            break;
+                        }
+                        this.execute(cmd);
+                        break;
+                    }
+                    case "mcp": {
+                        String toolName = action.get("tool").toString();
+                        Builder params = action.get("params") != null ? (Builder) action.get("params") : new Builder();
+                        String desc = "MCP tool '" + toolName + "' with params: " + params;
+
+                        boolean needsApproval = routingSettings.confirmActions().contains(toolName);
+                        boolean highRisk = false;
+
+                        if ("terminal/execute".equals(toolName)) {
+                            Object cmdObj = params.get("command");
+                            String command = cmdObj != null ? cmdObj.toString() : "";
+                            highRisk = TerminalTool.isHighRiskCommand(command);
+                            if (!needsApproval) {
+                                needsApproval = jevNeedsApproval(command);
+                            }
+                            desc = "shell command: " + command;
+                        }
+
+                        if (needsApproval && !authorize(cli, desc,
+                                "terminal/execute".equals(toolName)
+                                        ? "This shell command is not provably read-only (or JEV flagged it as having side effects)."
+                                        : "This operation is listed in typesafe.routing.confirm-actions.",
+                                highRisk)) {
+                            denyAction(history, desc, cli);
+                            executedAny = true;
+                            break;
+                        }
+
+                        if ("terminal/execute".equals(toolName)) {
+                            String command = params.get("command").toString();
+                            String cwd = params.get("cwd") == null ? "" : params.get("cwd").toString();
+                            String approval = security.issueApproval(ExecutionSecurityManager.Permission.EXECUTE,
+                                    command + "\n" + (cwd.isBlank() ? workspace : cwd), "mcp-session");
+                            params.put("approval", approval);
+                        }
+
+                        if (cli) {
+                            String shown = "terminal/execute".equals(toolName) && params.get("command") != null
+                                    ? params.get("command").toString() : params.toString();
+                            System.out.println("\n" + MAGENTA + "▸ " + toolName + RESET + " " + YELLOW
+                                    + shorten(shown, 100) + RESET);
+                        }
+
+                        Object toolResult;
+                        try {
+                            MCPSpecification.SessionState state = this.mcpClient.getSessionState();
+                            if (state == null
+                                    || state == MCPSpecification.SessionState.ERROR
+                                    || state == MCPSpecification.SessionState.DISCONNECTED) {
+                                this.mcpClient.connect();
+                            }
+                            toolResult = this.mcpClient.callTool(toolName, params);
+                        } catch (Exception ex) {
+                            logger.log(Level.SEVERE, "MCP tool call failed: " + toolName, ex);
+                            if (cli) {
+                                System.out.println(RED + "✖ MCP tool " + toolName + " failed: " + ex.getMessage() + RESET);
+                            }
+                            Builder errMsg = new Builder();
+                            errMsg.put("role", "user");
+                            errMsg.put("content", "MCP tool " + toolName + " failed: " + ex.getMessage());
+                            history.add(errMsg);
+                            executedAny = true;
+                            break;
+                        }
+
+                        String rawResult = toolResult != null ? toolResult.toString() : "null";
+                        String formattedResult = formatTerminalResult(toolName, rawResult);
+
+                        if (cli) {
+                            boolean failed = formattedResult != null && formattedResult.startsWith("exit_code=")
+                                    && !formattedResult.startsWith("exit_code=0");
+                            String c = failed ? RED : GREEN;
+                            System.out.println(c + "┌─ output " + RESET);
+                            for (String l : String.valueOf(formattedResult).split("\\R", -1)) {
+                                System.out.println(c + "│ " + RESET + l);
+                            }
+                            System.out.println(c + "└──" + RESET + "\n");
+                        }
+                        push("MCP Tool " + toolName + " executed. Result: " + rawResult);
+
+                        Builder toolResultMsg = new Builder();
+                        toolResultMsg.put("role", "user");
+                        toolResultMsg.put("content", "MCP Tool " + toolName + " executed. Result:\n" + formattedResult);
+                        history.add(toolResultMsg);
+                        executedAny = true;
+                        break;
+                    }
+                    default:
+                        logger.warning("Unknown action type: " + type);
+                        if (cli) {
+                            System.out.println(YELLOW + "⚠ Unknown action type: " + type + RESET);
+                        }
                 }
             } catch (Exception e) {
-                logger.log(Level.WARNING, "Failed to parse actions from response: " + e.getMessage());
+                logger.log(Level.SEVERE, "Failed to execute action: " + type, e);
+                if (cli) {
+                    System.out.println(RED + "✖ Failed to execute action '" + type + "': " + e.getMessage() + RESET);
+                }
+                Builder errMsg = new Builder();
+                errMsg.put("role", "user");
+                errMsg.put("content", "Action '" + type + "' failed: " + e.getMessage());
+                history.add(errMsg);
+                executedAny = true;
             }
         }
-        return executedAny;
+        if (!sawAction) {
+            if (cli) {
+                System.out.println(CYAN + "┌─ json " + RESET);
+                for (String l : jsonPart.split("\\R", -1)) {
+                    System.out.println(WHITE + l + RESET);
+                }
+                System.out.println(CYAN + "└──" + RESET);
+            }
+            return new ActionOutcome(false, true);
+        }
+        return new ActionOutcome(executedAny, true);
     }
 
     /**

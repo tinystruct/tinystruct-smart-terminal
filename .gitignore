@@ -12,3 +12,4 @@ jdk-17/
 .*.drawio.bkp
 .agent_history.json
 workflow-snapshots/
+requirements.md
