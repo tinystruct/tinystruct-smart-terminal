@@ -5,7 +5,7 @@
 **Operate your computer in plain language over MCP shell tools, powered by [tinystruct](https://github.com/tinystruct/tinystruct).**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal** is an AI terminal agent built on the [tinystruct](https://github.com/tinystruct/tinystruct) Java framework (`1.7.40`), modeled after [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Ask your computer to perform everyday tasks in natural language — *"show me the top 5 processes by memory"*, *"find all `.log` files larger than 10MB"*, or *"check git status and recent commits"* — and SmartTerminal translates your request into OS-appropriate shell commands, executes them through [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) terminal tools, and streams the results as ANSI-formatted Markdown directly in your terminal.
+**SmartTerminal** is an AI terminal agent built on the [tinystruct](https://github.com/tinystruct/tinystruct) Java framework (`1.8.0`), modeled after [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Ask your computer to perform everyday tasks in natural language — *"show me the top 5 processes by memory"*, *"find all `.log` files larger than 10MB"*, or *"check git status and recent commits"* — and SmartTerminal translates your request into OS-appropriate shell commands, executes them through [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) terminal tools, and streams the results as ANSI-formatted Markdown directly in your terminal.
 
 ---
 

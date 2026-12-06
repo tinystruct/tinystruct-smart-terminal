@@ -5,7 +5,7 @@
 **Steuere deinen Computer in natürlicher Sprache über MCP-Shell-Tools, angetrieben von [tinystruct](https://github.com/tinystruct/tinystruct).**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal** ist ein KI-Terminal-Agent auf Basis des Java-Frameworks [tinystruct](https://github.com/tinystruct/tinystruct) (`1.7.40`), inspiriert von [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Gib deinem Computer Aufgaben in natürlicher Sprache — *„Zeige mir die 5 Prozesse mit dem höchsten Speicherverbrauch“*, *„Finde alle `.log`-Dateien größer als 10 MB“* oder *„Prüfe git status und die letzten Commits“* — und SmartTerminal übersetzt deine Anfrage in passende Shell-Befehle für dein Betriebssystem, führt sie über [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) Terminal-Tools aus und streamt die Ergebnisse als ANSI-formatiertes Markdown direkt in dein Terminal.
+**SmartTerminal** ist ein KI-Terminal-Agent auf Basis des Java-Frameworks [tinystruct](https://github.com/tinystruct/tinystruct) (`1.8.0`), inspiriert von [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Gib deinem Computer Aufgaben in natürlicher Sprache — *„Zeige mir die 5 Prozesse mit dem höchsten Speicherverbrauch“*, *„Finde alle `.log`-Dateien größer als 10 MB“* oder *„Prüfe git status und die letzten Commits“* — und SmartTerminal übersetzt deine Anfrage in passende Shell-Befehle für dein Betriebssystem, führt sie über [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) Terminal-Tools aus und streamt die Ergebnisse als ANSI-formatiertes Markdown direkt in dein Terminal.
 
 ---
 

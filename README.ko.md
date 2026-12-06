@@ -5,7 +5,7 @@
 **[tinystruct](https://github.com/tinystruct/tinystruct) 기반으로 MCP 셸 도구를 통해 자연어로 컴퓨터를 제어하는 AI 터미널 에이전트.**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal**은 [tinystruct](https://github.com/tinystruct/tinystruct) Java 프레임워크(`1.7.40`) 위에 구축되고 [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba)를 모델로 한 AI 터미널 에이전트입니다. *"메모리를 가장 많이 사용하는 상위 5개 프로세스를 보여줘"*, *"10MB보다 큰 `.log` 파일을 모두 찾아줘"*, *"git 상태와 최근 커밋을 확인해줘"*처럼 자연어로 요청하면, SmartTerminal이 운영체제에 맞는 셸 명령으로 변환하고 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 터미널 도구를 통해 실행한 뒤, 결과를 ANSI 색상이 적용된 Markdown으로 터미널에 실시간 스트리밍합니다.
+**SmartTerminal**은 [tinystruct](https://github.com/tinystruct/tinystruct) Java 프레임워크(`1.8.0`) 위에 구축되고 [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba)를 모델로 한 AI 터미널 에이전트입니다. *"메모리를 가장 많이 사용하는 상위 5개 프로세스를 보여줘"*, *"10MB보다 큰 `.log` 파일을 모두 찾아줘"*, *"git 상태와 최근 커밋을 확인해줘"*처럼 자연어로 요청하면, SmartTerminal이 운영체제에 맞는 셸 명령으로 변환하고 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 터미널 도구를 통해 실행한 뒤, 결과를 ANSI 색상이 적용된 Markdown으로 터미널에 실시간 스트리밍합니다.
 
 ---
 

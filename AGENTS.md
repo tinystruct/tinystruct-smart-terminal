@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This project is built on the **tinystruct** Java framework (version 1.7.40).
+This project is built on the **tinystruct** Java framework (version 1.8.0).
 Write code the tinystruct way. Do not bring in Spring, Jakarta EE, Jackson or Gson patterns.
 
 ## Read first

@@ -5,7 +5,7 @@
 **通过自然语言与 MCP Shell 工具操作你的电脑，基于 [tinystruct](https://github.com/tinystruct/tinystruct) 框架构建。**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal** 是一款基于 [tinystruct](https://github.com/tinystruct/tinystruct) Java 框架（`1.7.40`）构建的 AI 终端代理，灵感源自 [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba)。你可以直接用自然语言向电脑下达任务——例如*“查看内存占用最高的前 5 个进程”*、*“查找所有大于 10MB 的 `.log` 文件”* 或 *“检查 git 状态和最近的提交记录”*。SmartTerminal 会将你的请求转换为适配当前操作系统的 Shell 命令，通过 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 终端工具执行，并以带 ANSI 色彩的 Markdown 格式实时流式输出到终端。
+**SmartTerminal** 是一款基于 [tinystruct](https://github.com/tinystruct/tinystruct) Java 框架（`1.8.0`）构建的 AI 终端代理，灵感源自 [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba)。你可以直接用自然语言向电脑下达任务——例如*“查看内存占用最高的前 5 个进程”*、*“查找所有大于 10MB 的 `.log` 文件”* 或 *“检查 git 状态和最近的提交记录”*。SmartTerminal 会将你的请求转换为适配当前操作系统的 Shell 命令，通过 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 终端工具执行，并以带 ANSI 色彩的 Markdown 格式实时流式输出到终端。
 
 ---
 

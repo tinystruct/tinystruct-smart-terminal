@@ -5,7 +5,7 @@
 **[tinystruct](https://github.com/tinystruct/tinystruct) 上に構築された、MCP シェルツール経由で自然言語からコンピュータを操作できる AI ターミナルエージェント。**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal** は、[tinystruct](https://github.com/tinystruct/tinystruct) Java フレームワーク（`1.7.40`）上に構築された AI ターミナルエージェントで、[SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba) をモデルに設計されています。*「メモリ使用量上位 5 件のプロセスを表示して」*、*「10MB より大きい `.log` ファイルをすべて探して」*、*「git status と最近のコミットを確認して」* のように自然言語で依頼するだけで、OS に適したシェルコマンドへ変換し、[Model Context Protocol (MCP)](https://modelcontextprotocol.io/) ターミナルツールを通じて実行、結果を ANSI カラー付き Markdown としてターミナルにリアルタイムストリーミング表示します。
+**SmartTerminal** は、[tinystruct](https://github.com/tinystruct/tinystruct) Java フレームワーク（`1.8.0`）上に構築された AI ターミナルエージェントで、[SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba) をモデルに設計されています。*「メモリ使用量上位 5 件のプロセスを表示して」*、*「10MB より大きい `.log` ファイルをすべて探して」*、*「git status と最近のコミットを確認して」* のように自然言語で依頼するだけで、OS に適したシェルコマンドへ変換し、[Model Context Protocol (MCP)](https://modelcontextprotocol.io/) ターミナルツールを通じて実行、結果を ANSI カラー付き Markdown としてターミナルにリアルタイムストリーミング表示します。
 
 ---
 

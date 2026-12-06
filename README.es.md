@@ -5,7 +5,7 @@
 **Controla tu computadora en lenguaje natural mediante herramientas de shell MCP, impulsado por [tinystruct](https://github.com/tinystruct/tinystruct).**
 
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk)](https://openjdk.org/)
-[![tinystruct](https://img.shields.io/badge/tinystruct-1.7.40-blue)](https://github.com/tinystruct/tinystruct)
+[![tinystruct](https://img.shields.io/badge/tinystruct-1.8.0-blue)](https://github.com/tinystruct/tinystruct)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple)](https://modelcontextprotocol.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
 
@@ -17,7 +17,7 @@
 
 ---
 
-**SmartTerminal** es un agente de terminal con IA construido sobre el framework Java [tinystruct](https://github.com/tinystruct/tinystruct) (`1.7.40`), inspirado en [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Pide a tu computadora que realice tareas cotidianas en lenguaje natural — *"muéstrame los 5 procesos que consumen más memoria"*, *"encuentra todos los archivos `.log` mayores de 10MB"* o *"revisa el estado de git y los commits recientes"* — y SmartTerminal traduce tu solicitud a comandos de shell adecuados para tu sistema operativo, los ejecuta mediante herramientas de terminal [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) y transmite los resultados en vivo como Markdown con colores ANSI directamente en tu terminal.
+**SmartTerminal** es un agente de terminal con IA construido sobre el framework Java [tinystruct](https://github.com/tinystruct/tinystruct) (`1.8.0`), inspirado en [SmartDBA](https://github.com/tinystruct/tinystruct-smart-dba). Pide a tu computadora que realice tareas cotidianas en lenguaje natural — *"muéstrame los 5 procesos que consumen más memoria"*, *"encuentra todos los archivos `.log` mayores de 10MB"* o *"revisa el estado de git y los commits recientes"* — y SmartTerminal traduce tu solicitud a comandos de shell adecuados para tu sistema operativo, los ejecuta mediante herramientas de terminal [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) y transmite los resultados en vivo como Markdown con colores ANSI directamente en tu terminal.
 
 ---
 
