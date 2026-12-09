@@ -23,6 +23,7 @@
     <scm>
         <url>https://github.com/tinystruct/tinystruct-smart-terminal</url>
         <connection>scm:git:https://github.com/tinystruct/tinystruct-smart-terminal.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/tinystruct/tinystruct-smart-terminal.git</developerConnection>
     </scm>
 
     <properties>
